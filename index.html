@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Industrial Area · AR Surprise</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; overflow: hidden; background: #060a1c; font-family: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif; color: #f4f7ff; }
+  canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+  .panel {
+    position: fixed; left: 50%; transform: translateX(-50%); bottom: 18px; z-index: 5;
+    width: min(420px, 92vw); padding: 14px 18px;
+    background: linear-gradient(135deg, rgba(255,255,255,.16), rgba(255,255,255,.05));
+    backdrop-filter: blur(18px) saturate(150%); -webkit-backdrop-filter: blur(18px) saturate(150%);
+    border: 1px solid rgba(255,255,255,.2);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 12px 40px -16px rgba(0,0,0,.6);
+    font-size: 14px; line-height: 1.5;
+  }
+  .panel strong { display: block; font-size: 16px; margin-bottom: 4px; color: #33e1f0; letter-spacing: .02em; }
+  .panel span { color: #a9b5d6; }
+  #hint { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 5; font-size: 13px; color: #a9b5d6;
+    background: rgba(6,10,28,.55); padding: 6px 12px; border: 1px solid rgba(255,255,255,.15); backdrop-filter: blur(10px); }
+  #startBtn {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%,-50%); z-index: 6;
+    padding: 14px 26px; font: inherit; font-weight: 600; color: #fff; cursor: pointer;
+    background: linear-gradient(135deg, #0f62fe, #33e1f0); border: 0; box-shadow: 0 12px 40px -10px rgba(51,225,240,.6);
+    display: none;
+  }
+</style>
+</head>
+<body>
+
+<div id="hint">Drag to rotate · Scroll or pinch to zoom</div>
+<button id="startBtn">Place in my room (AR)</button>
+
+<div class="panel" id="info">
+  <strong>Industrial Area · Surprise</strong>
+  <span id="infoText">Tap a label to read about it. Drag the plant to look around.</span>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function () {
+  // ---------- Renderer / scene ----------
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setClearColor(0x060a1c, 1);
+  renderer.outputEncoding = THREE.sRGBEncoding;
+  renderer.xr.enabled = true;
+  document.body.prepend(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  scene.fog = new THREE.Fog(0x060a1c, 14, 32);
+
+  const camera = new THREE.PerspectiveCamera(50, window.innerWidth / window.innerHeight, 0.01, 100);
+  camera.position.set(0, 3.2, 9);
+
+  scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x101830, 0.9));
+  const sun = new THREE.DirectionalLight(0xffe2b8, 1.1);
+  sun.position.set(-6, 9, 4);
+  scene.add(sun);
+
+  // The plant lives in a group so AR can place it on a real surface.
+  const plant = new THREE.Group();
+  plant.scale.setScalar(0.35);
+  scene.add(plant);
+
+  // ---------- Materials ----------
+  const steel = new THREE.MeshStandardMaterial({ color: 0xc9d3e6, metalness: 0.7, roughness: 0.35 });
+  const whiteTank = new THREE.MeshStandardMaterial({ color: 0xe9eef8, metalness: 0.3, roughness: 0.5 });
+  const pipeMat = new THREE.MeshStandardMaterial({ color: 0xdde4f2, metalness: 0.6, roughness: 0.3 });
+  const darkSteel = new THREE.MeshStandardMaterial({ color: 0x46506a, metalness: 0.8, roughness: 0.45 });
+  const yellow = new THREE.MeshStandardMaterial({ color: 0xf1c21b, metalness: 0.1, roughness: 0.6 });
+  const concrete = new THREE.MeshStandardMaterial({ color: 0x2a2f3d, roughness: 0.95 });
+  const flame = new THREE.MeshStandardMaterial({ color: 0xff8a3d, emissive: 0xff6a1a, emissiveIntensity: 1.4 });
+  const building = new THREE.MeshStandardMaterial({ color: 0x9aa7c2, metalness: 0.2, roughness: 0.7 });
+
+  function add(mesh, x, y, z) { mesh.position.set(x, y, z); plant.add(mesh); return mesh; }
+  function cyl(rt, rb, h, seg, mat) { return new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat); }
+
+  // ---------- Ground ----------
+  const ground = new THREE.Mesh(new THREE.CircleGeometry(16, 64), concrete);
+  ground.rotation.x = -Math.PI / 2;
+  plant.add(ground);
+
+  // ---------- Storage tanks with domed roofs ----------
+  [[-6, -2], [-3.2, -2.4], [-6, 1.8]].forEach(([x, z]) => {
+    add(cyl(2.2, 2.2, 3.6, 40, whiteTank), x, 1.8, z);
+    const dome = new THREE.Mesh(new THREE.SphereGeometry(2.2, 40, 16, 0, Math.PI * 2, 0, Math.PI / 2), whiteTank);
+    add(dome, x, 3.6, z);
+    const ring = cyl(2.25, 2.25, 0.12, 40, yellow);
+    add(ring, x, 0.35, z);
+  });
+
+  // ---------- Processing towers (distillation columns) ----------
+  [[0.5, -3], [2.2, -3.2], [3.8, -2.8]].forEach(([x, z], i) => {
+    const h = 6.5 - i * 0.7;
+    add(cyl(0.45, 0.5, h, 24, steel), x, h / 2, z);
+    for (let k = 0; k < 6; k++) add(cyl(0.52, 0.52, 0.06, 24, darkSteel), x, 0.8 + k * (h / 7), z);
+  });
+
+  // ---------- Smokestacks with rising smoke puffs ----------
+  const puffs = [];
+  [[-1.2, -4.8], [1.2, -5.2]].forEach(([x, z]) => {
+    add(cyl(0.32, 0.4, 5.2, 24, darkSteel), x, 2.6, z);
+    for (let k = 0; k < 5; k++) {
+      const p = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 12),
+        new THREE.MeshStandardMaterial({ color: 0xaab3c4, transparent: true, opacity: 0.35, roughness: 1 }));
+      p.position.set(x, 5.4 + k * 0.5, z);
+      plant.add(p);
+      puffs.push({ mesh: p, base: 5.4 + k * 0.5, phase: k * 0.8 });
+    }
+  });
+
+  // ---------- Flare stack with glowing tip ----------
+  add(cyl(0.12, 0.18, 7, 16, steel), 5.4, 3.5, -1.4);
+  const tip = add(new THREE.Mesh(new THREE.SphereGeometry(0.35, 16, 12), flame), 5.4, 7.2, -1.4);
+  const flameLight = new THREE.PointLight(0xff8a3d, 1.2, 6);
+  flameLight.position.set(5.4, 7.2, -1.4);
+  plant.add(flameLight);
+
+  // ---------- Pipe racks ----------
+  function pipeRun(x1, z1, x2, z2, y, r = 0.14) {
+    const len = Math.hypot(x2 - x1, z2 - z1);
+    const pipe = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 16), pipeMat);
+    pipe.position.set((x1 + x2) / 2, y, (z1 + z2) / 2);
+    pipe.rotation.z = Math.PI / 2;
+    pipe.rotation.y = -Math.atan2(z2 - z1, x2 - x1);
+    plant.add(pipe);
+  }
+  for (let i = 0; i < 4; i++) pipeRun(-7, 0.4 + i * 0.35, 6.5, 0.4 + i * 0.35, 1.3 + i * 0.2);
+  for (let i = 0; i < 6; i++) add(cyl(0.05, 0.05, 1.3, 8, darkSteel), -6 + i * 2.4, 0.65, 0.4 + 0.5);
+
+  // ---------- Gantry / pipe bridge ----------
+  add(cyl(0.12, 0.12, 2.6, 12, darkSteel), 7.6, 1.3, 0.3);
+  add(cyl(0.12, 0.12, 2.6, 12, darkSteel), 7.6, 1.3, 2.6);
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 2.6), darkSteel);
+  add(beam, 7.6, 2.7, 1.45);
+  const beam2 = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.25, 2.6), darkSteel);
+  add(beam2, 6.6, 2.7, 1.45);
+  for (let i = 0; i < 4; i++) add(cyl(0.05, 0.05, 1.4, 8, darkSteel), 6.6 + i * 0.35, 2.7, 1.45);
+
+  // ---------- Control building ----------
+  add(new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.4, 1.8), building), -1.6, 0.7, 3.2);
+  add(new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.14, 2.0), darkSteel), -1.6, 1.44, 3.2);
+  for (let i = 0; i < 4; i++) add(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 0.02),
+    new THREE.MeshStandardMaterial({ color: 0x33e1f0, emissive: 0x1a8a96, emissiveIntensity: 0.6 })), -2.8 + i * 0.7, 0.9, 4.13);
+
+  // ---------- Safety bollards ----------
+  for (let i = 0; i < 6; i++) add(cyl(0.09, 0.09, 0.7, 10, yellow), -4 + i * 0.9, 0.35, 4.6);
+
+  // ---------- Floating fun-fact labels (canvas sprites) ----------
+  function label(text, color) {
+    const c = document.createElement('canvas');
+    const ctx = c.getContext('2d');
+    c.width = 512; c.height = 256;
+    const lines = wrap(ctx, text, 440, '600 30px "Helvetica Neue", Arial, sans-serif');
+    ctx.fillStyle = 'rgba(10,16,38,0.78)';
+    roundRect(ctx, 8, 8, 496, 240, 0);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.35)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(8, 8, 496, 240);
+    ctx.fillStyle = color;
+    ctx.font = '600 30px "Helvetica Neue", Arial, sans-serif';
+    lines.forEach((l, i) => ctx.fillText(l, 30, 70 + i * 40));
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false }));
+    sprite.scale.set(3.2, 1.6, 1);
+    return sprite;
+  }
+  function roundRect(ctx, x, y, w, h) { ctx.beginPath(); ctx.rect(x, y, w, h); }
+  function wrap(ctx, text, maxW, font) {
+    ctx.font = font;
+    const words = text.split(' '); const lines = []; let cur = '';
+    words.forEach(w => {
+      const test = cur ? cur + ' ' + w : w;
+      if (ctx.measureText(test).width > maxW) { lines.push(cur); cur = w; } else cur = test;
+    });
+    if (cur) lines.push(cur);
+    return lines;
+  }
+
+  const facts = [
+    { pos: [-6, 6.2, -2], text: 'IBM Maximo tracks tanks and pumps so maintenance is scheduled before equipment fails.', color: '#33e1f0', title: 'Storage tanks' },
+    { pos: [1.5, 8.4, -3], text: 'IBM analytics help plant teams watch process data from towers and reactors to catch issues early.', color: '#8fc3ff', title: 'Distillation towers' },
+    { pos: [-1.2, 7.4, -4.8], text: 'IBM Envizi software helps companies track emissions data for sustainability reporting.', color: '#c4b5ff', title: 'Smokestacks' },
+    { pos: [5.4, 9.4, -1.4], text: 'IBM Maximo helps plan inspections of safety-critical equipment like flare stacks.', color: '#ffb078', title: 'Flare stack' },
+    { pos: [-1.6, 3.4, 3.2], text: 'IBM digital twin tools let control room teams test plant changes in a virtual copy first.', color: '#9ff0a8', title: 'Control building' }
+  ];
+  const labelSprites = facts.map(f => {
+    const s = label(f.text, f.color);
+    s.position.set(...f.pos);
+    s.userData.title = f.title;
+    s.userData.text = f.text;
+    plant.add(s);
+    return s;
+  });
+
+  // Tap a label to read it in the info panel.
+  const infoText = document.getElementById('infoText');
+  const raycaster = new THREE.Raycaster();
+  const pointer = new THREE.Vector2();
+  renderer.domElement.addEventListener('click', e => {
+    pointer.x = (e.clientX / window.innerWidth) * 2 - 1;
+    pointer.y = -(e.clientY / window.innerHeight) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const hit = raycaster.intersectObjects(labelSprites)[0];
+    if (hit) infoText.textContent = hit.object.userData.title + ': ' + hit.object.userData.text;
+  });
+
+  // ---------- Desktop controls: drag to orbit, wheel to zoom ----------
+  let yaw = 0.6, pitch = 0.45, dist = 9, dragging = false, lx = 0, ly = 0;
+  const dom = renderer.domElement;
+  dom.addEventListener('pointerdown', e => { dragging = true; lx = e.clientX; ly = e.clientY; });
+  window.addEventListener('pointerup', () => dragging = false);
+  window.addEventListener('pointermove', e => {
+    if (!dragging || renderer.xr.isPresenting) return;
+    yaw -= (e.clientX - lx) * 0.005; pitch = Math.max(0.1, Math.min(1.3, pitch + (e.clientY - ly) * 0.005));
+    lx = e.clientX; ly = e.clientY;
+  });
+  dom.addEventListener('wheel', e => { dist = Math.max(4, Math.min(16, dist + e.deltaY * 0.01)); e.preventDefault(); }, { passive: false });
+
+  function updateOrbitCamera() {
+    camera.position.set(Math.sin(yaw) * Math.cos(pitch) * dist, Math.sin(pitch) * dist + 1, Math.cos(yaw) * Math.cos(pitch) * dist);
+    camera.lookAt(0, 1.2, 0);
+  }
+
+  // ---------- AR (WebXR hit-test, Android Chrome and supported browsers) ----------
+  const startBtn = document.getElementById('startBtn');
+  let xrSession = null, hitSource = null, reticle = null, placed = false;
+  const hint = document.getElementById('hint');
+
+  if (navigator.xr) {
+    navigator.xr.isSessionSupported('immersive-ar').then(ok => {
+      if (ok) { startBtn.style.display = 'block'; }
+    });
+  }
+
+  startBtn.addEventListener('click', async () => {
+    try {
+      xrSession = await navigator.xr.requestSession('immersive-ar', {
+        requiredFeatures: ['hit-test'],
+        optionalFeatures: ['dom-overlay'],
+        domOverlay: { root: document.body }
+      });
+    } catch (err) {
+      infoText.textContent = 'AR could not start on this device. Use the 3D view instead.';
+      return;
+    }
+    startBtn.style.display = 'none';
+    hint.textContent = 'Move your phone slowly to find the floor, then tap to place the plant';
+    await renderer.xr.setSession(xrSession);
+    renderer.xr.setReferenceSpaceType('local');
+
+    const viewerSpace = await xrSession.requestReferenceSpace('viewer');
+    hitSource = await xrSession.requestHitTestSource({ space: viewerSpace });
+
+    reticle = new THREE.Mesh(new THREE.RingGeometry(0.12, 0.16, 32).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0x33e1f0 }));
+    reticle.matrixAutoUpdate = false;
+    reticle.visible = false;
+    scene.add(reticle);
+
+    plant.visible = false;
+    placed = false;
+    xrSession.addEventListener('select', () => {
+      if (reticle.visible && !placed) {
+        plant.position.setFromMatrixPosition(reticle.matrix);
+        plant.visible = true;
+        placed = true;
+        hint.textContent = 'Walk around the plant. Tap a label to read it.';
+        reticle.visible = false;
+      }
+    });
+    xrSession.addEventListener('end', () => {
+      xrSession = null; hitSource = null; placed = false;
+      plant.visible = true; plant.position.set(0, 0, 0);
+      startBtn.style.display = 'block';
+      hint.textContent = 'Drag to rotate · Scroll or pinch to zoom';
+    });
+  });
+
+  // ---------- Render loop ----------
+  const clock = new THREE.Clock();
+  renderer.setAnimationLoop((time, frame) => {
+    const t = clock.getElapsedTime();
+
+    puffs.forEach(p => {
+      const rise = (t * 0.5 + p.phase) % 3;
+      p.mesh.position.y = p.base + rise;
+      p.mesh.scale.setScalar(0.8 + rise * 0.3);
+      p.mesh.material.opacity = Math.max(0, 0.35 - rise * 0.1);
+    });
+    tip.scale.setScalar(1 + Math.sin(t * 6) * 0.08);
+    flameLight.intensity = 1 + Math.sin(t * 8) * 0.25;
+
+    if (xrSession && frame && hitSource) {
+      const hits = frame.getHitTestResults(hitSource);
+      if (hits.length && !placed) {
+        const pose = hits[0].getPose(renderer.xr.getReferenceSpace());
+        reticle.visible = true;
+        reticle.matrix.fromArray(pose.transform.matrix);
+      }
+    } else {
+      if (!renderer.xr.isPresenting) {
+        plant.rotation.y = yaw * 0;
+        updateOrbitCamera();
+      }
+    }
+
+    // Labels turn to face the viewer in both modes.
+    labelSprites.forEach(s => s.lookAt ? null : null);
+
+    renderer.render(scene, camera);
+  });
+
+  window.addEventListener('resize', () => {
+    camera.aspect = window.innerWidth / window.innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(window.innerWidth, window.innerHeight);
+  });
+})();
+</script>
+</body>
+</html>
